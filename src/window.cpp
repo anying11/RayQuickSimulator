@@ -16,6 +16,7 @@ class Preview : public QWidget {
 public:
     Device *device=nullptr;
     bool fit=false;
+    int clearedRevision=-1;
     double zoom=1.;
     QPointF offset;
     QPointF pressPosition, pressOffset;
@@ -83,8 +84,9 @@ protected:
     {
         QPainter p(this);
         p.fillRect(rect(),QColor("#101e2a"));
+        const bool showProjection=device && device->revision!=clearedRevision;
         QRectF box(0,0,65535,65535);
-        if(fit && device && device->pointCount){
+        if(fit && showProjection && device->pointCount){
             box=device->strokes.first().points.boundingRect();
             for(const auto &s:std::as_const(device->strokes)){
                 auto b=s.points.boundingRect();
@@ -97,13 +99,14 @@ protected:
             QPolygonF points;
             for(const auto &target:std::as_const(device->targets))points<<device->wirePoint(target.digit);
             auto bounds=points.boundingRect().adjusted(-600,-600,600,600);
-            box=device->pointCount?box.united(bounds):bounds;
+            box=showProjection && device->pointCount?box.united(bounds):bounds;
         }
         const double scale=zoom*qMin((width()-64)/qMax(1.,box.width()),(height()-64)/qMax(1.,box.height()));
         QTransform tr;
         tr.translate(width()/2.+offset.x(),height()/2.+offset.y());
-        if(device && !device->targets.isEmpty()){
-            // Orient the raw wire coordinates like RayQuick's arrow controls.
+        if(device){
+            // Undo the SDK axis mapping: positive X moves right, positive Y moves up.
+            // Apply the same transform to targets, projection paths and cursor.
             const QPointF origin=device->wirePoint({0,0});
             const QPointF dx=device->wirePoint({10,0})-origin;
             const QPointF dy=device->wirePoint({0,10})-origin;
@@ -125,7 +128,7 @@ protected:
         p.setRenderHint(QPainter::Antialiasing);
         QPointF last;
         bool first=true;
-        for(const auto &s:std::as_const(device->strokes)){
+        if(showProjection)for(const auto &s:std::as_const(device->strokes)){
             auto pts=tr.map(s.points);
             if(!first){
                 p.setPen(QPen(QColor("#ec995a"),1,Qt::DashLine));
@@ -164,11 +167,11 @@ protected:
                 labels.append(label);
             }
         }
-        if(!device->pointCount && device->targets.isEmpty()){
+        if((!showProjection || !device->pointCount) && device->targets.isEmpty()){
             p.setPen(QColor("#b8ccd7"));
             p.drawText(rect().translated(0,-45),Qt::AlignCenter,"等待 RayQuick 下发轨迹");
         }
-        if(device->playing || device->params["isLaserOn"].value){
+        if(showProjection && (device->playing || device->params["isLaserOn"].value)){
             p.setPen(Qt::NoPen);
             p.setBrush(QColor("#fbe29b"));
             p.drawEllipse(tr.map(device->cursor),5,5);
@@ -261,6 +264,7 @@ class Window : public QWidget {
     {
         current=devices.at(i);
         preview->device=current;
+        preview->clearedRevision=-1;
         preview->markers.clear();
         preview->resetZoom();
         showTargets();
@@ -348,7 +352,7 @@ public:
         tools->addWidget(summary);tools->addStretch();
         auto fit=new QCheckBox("适配图形");preview->fit=!all.first()->targets.isEmpty();fit->setChecked(preview->fit);tools->addWidget(fit);
         auto csv=new QPushButton("导出 CSV");tools->addWidget(csv);
-        auto reset=new QPushButton("清空");tools->addWidget(reset);
+        auto reset=new QPushButton("清空预览");tools->addWidget(reset);
         center->addLayout(tools);
         log->setReadOnly(true);log->setMaximumBlockCount(300);
         log->setFixedHeight(145);center->addWidget(log);
@@ -430,7 +434,10 @@ public:
         connect(fault,&QCheckBox::clicked,this,[this](bool checked){current->rejectPaths=checked;});
         connect(fit,&QCheckBox::clicked,this,[this](bool checked){preview->fit=checked;preview->resetZoom();});
         connect(csv,&QPushButton::clicked,this,[this]{exportCsv();});
-        connect(reset,&QPushButton::clicked,this,[this]{current->clear();});
+        reset->setToolTip("仅清空预览，保留设备轨迹缓存；再次投影或下发轨迹后恢复显示");
+        connect(reset,&QPushButton::clicked,this,[this]{
+            preview->clearedRevision=current->revision;preview->update();
+        });
         connect(table,&QTableWidget::cellDoubleClicked,this,[this](int row,int){
             auto d=current;auto key=table->item(row,0)->text();
             bool ok=false;

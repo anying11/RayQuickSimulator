@@ -126,7 +126,7 @@ bool Device::importTargets(const QString &path,QString &reason)
     selected=-1;
     updateLight();
     log(QString("载入 %1 个标靶  %2").arg(targets.size()).arg(QFileInfo(path).fileName()));
-    log("虚拟双目已更新，请在 RayQuick 重新下载并加载设备标定");
+    log("虚拟双目标靶已更新，设备标定保持不变");
     return true;
 }
 
@@ -137,7 +137,7 @@ void Device::removeTargets()
     targets.clear();
     selected=-1;
     params["LightValue"].value=0;
-    log("已移除标靶；请在 RayQuick 重新下载并加载设备标定");
+    log("已移除标靶；设备标定保持不变");
 }
 
 // RCI 2.4.10 ParameterTrans sets these signs when RayQuick reads its axis flags.
@@ -450,7 +450,7 @@ QByteArray Device::command(const QString &name,const QVector<double> &args,const
     if(name=="PolygonLaserOn" || name=="MatrixLaser"){
         if(!pointCount || rejectPaths)return reply(name,false);
         loops=name=="MatrixLaser"?0:qBound(0,int(args.value(0)),65535);
-        playing=true;fresh=true;clock.start();
+        playing=true;fresh=true;clock.start();++revision;
         params["isLaserOn"].value=1;
         params["currentLaserPower"].value=params["laserPowerProjecting"].value;
         return reply(name);

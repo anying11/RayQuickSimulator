@@ -52,20 +52,23 @@ QVector<Target> projectTargets(const QByteArray &text, const QString &calibratio
             center.at<double>(j)=(lo+hi)/2;
             span[j]=hi-lo;
         }
-        // One rigid translation for the entire scene. Offset long walls from
-        // the central blind zone. Keep XYZ and all point distances intact.
+        // Rotate the virtual installation 180 degrees about model X so model Y
+        // increases with digital Y. This is a proper rigid rotation (Z also
+        // reverses), shared by laser projection and stereo observations.
+        // Keep original XYZ unchanged and offset long walls from the blind zone.
         const double extent=std::max({span[0],span[1],span[2],100.});
         cv::Mat aim=(cv::Mat_<double>(1,2) << (span[1]>2*span[0]?15000.:0.),
                                                (span[0]>2*span[1]?15000.:0.));
         auto ray=rv::convertDigit2Ray(aim,calib);
-        const cv::Mat rotation=cv::Mat::zeros(3,1,CV_64F);
-        cv::Mat translation=ray.getPoint(1.6*extent).t()-center;
+        const cv::Mat rotation=(cv::Mat_<double>(3,1)<<std::acos(-1.),0.,0.);
+        const cv::Mat installation=(cv::Mat_<double>(3,3)<<1.,0.,0.,0.,-1.,0.,0.,0.,-1.);
+        cv::Mat translation=ray.getPoint(1.6*extent).t()-installation*center;
         cv::Mat digits;
         rv::projectPoints(model,rotation,translation,calib,digits);
         for(int i=0;i<model.rows;++i){
             points[i].laserX=points[i].x+translation.at<double>(0);
-            points[i].laserY=points[i].y+translation.at<double>(1);
-            points[i].laserZ=points[i].z+translation.at<double>(2);
+            points[i].laserY=-points[i].y+translation.at<double>(1);
+            points[i].laserZ=-points[i].z+translation.at<double>(2);
             for(int j=0;j<2;++j){
                 double d=digits.at<double>(i,j);
                 if(!std::isfinite(d) || d<calib.DigitMinMax.min.at<double>(j) ||

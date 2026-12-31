@@ -17,10 +17,17 @@ int test(const QString &txt,const QString &yaml,const QString &ip){
     QString error;
     auto targets=projectTargets(file.readAll(),yaml,error);
     CHECK(!targets.isEmpty());
+    // Model axes must agree with the digital control axes, independent of display flipping.
+    auto axes=projectTargets("O 0 0 0\nX 100 0 0\nY 0 100 0\n",yaml,error);
+    CHECK(axes.size()==3);
+    CHECK(axes[1].digit.x()>axes[0].digit.x());
+    CHECK(axes[2].digit.y()>axes[0].digit.y());
     QTemporaryDir temp;
     auto saved=temp.filePath("calibration.yaml");
     auto generated=stereoCalibration(source,yaml,targets);
     CHECK(stereoCalibration(generated,yaml,targets)==generated);
+    // Downloading before importing targets must work after any scene change.
+    CHECK(stereoCalibration(source,yaml)==generated);
     QByteArray observations;
     if(ip.isEmpty()){
         QFile output(saved);CHECK(output.open(QIODevice::WriteOnly));
